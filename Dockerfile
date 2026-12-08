@@ -4,7 +4,8 @@ FROM eclipse-mosquitto:latest
 COPY mosquitto.conf /mosquitto/config/mosquitto.conf
 
 # Copy ACL file
-COPY mosquitto/config/acl_file /mosquitto/config/acl_file
+# Base ACL; entrypoint.sh builds the live acl_file from it plus the accounts in the environment
+COPY mosquitto/config/acl_file /mosquitto/config/acl_base
 
 RUN mkdir -p /mosquitto/data /mosquitto/log && chown -R mosquitto:mosquitto /mosquitto/data /mosquitto/log
 
