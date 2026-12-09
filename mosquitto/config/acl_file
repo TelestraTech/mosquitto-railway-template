@@ -1,6 +1,8 @@
 # Base ACL rules for the Mosquitto broker.
 # entrypoint.sh copies this file and appends one block per account at start-up:
 #   main + guest users  read/write "#"  (LEGACY_FULL_ACCESS=true, the default: same as before)
-#   READER_USERNAME     read t/+/+/live (telestra-geo live cache)
+#                       LEGACY_FULL_ACCESS=false: main read/write "#" except t/, guest read "#" except t/
+#   LEGACY_VESSEL_ACCOUNTS  each legacy vessel may only publish to <company>/<vessel>[/#]
+#   READER_USERNAME     read t/+/+/live and t/+/+/dqm (telestra-geo live cache)
 #   VESSEL_ACCOUNTS     each vessel may only publish to t/<company>/<vessel>/#
 # Rules for users not listed here are deny-all.
