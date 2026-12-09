@@ -20,6 +20,13 @@ Learn more about Mosquitto here: [Eclipse Mosquitto](https://mosquitto.org)
 
 - `MOSQUITTO_USERNAME`: Username used to publish and subscribe
 - `MOSQUITTO_PASSWORD`: Password used to publish and subscribe
+- `GUEST_USERNAME` / `GUEST_PASSWORD`: second legacy login (file-server and data-function subscribe with it)
+- `VESSEL_ACCOUNTS`: `user:pass:company/vessel;...` Telestra Uplink logins, publish-only to `t/<company>/<vessel>/#`
+- `READER_USERNAME` / `READER_PASSWORD`: telestra-geo, read-only `t/+/+/live` and `t/+/+/dqm`
+- `LEGACY_VESSEL_ACCOUNTS`: `user:pass:company/vessel;...` per-vessel logins for telestra-mqtt.dll, publish-only to `<company>/<vessel>[/#]`
+- `LEGACY_FULL_ACCESS`: `true` (default) main and guest read/write everything. `false`: main read/write everything except `t/`, guest read-only everything except `t/`. The legacy `<company>/<vessel>` feed keeps working either way.
+
+Test the ACL locally: `mosquitto_sub -u guest -P ... -t '#'` must not show any `t/` message once `LEGACY_FULL_ACCESS=false`.
 
 <h2>🛠️ Examples</h2>
 

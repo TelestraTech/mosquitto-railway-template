@@ -28,10 +28,9 @@ mosquitto_passwd -b /mosquitto/config/password_file "$GUEST_USERNAME" "$GUEST_PA
 # VESSEL_ACCOUNTS: entries "username:password:company/vessel" separated by ";".
 #   Each vessel may only PUBLISH under t/<company>/<vessel>/ and cannot subscribe.
 #   telestra-geo's POST /v1/devices prints the entry to add for a new vessel.
-# READER_USERNAME / READER_PASSWORD: read-only account for telestra-geo (t/+/+/live).
-# LEGACY_FULL_ACCESS: "true" (default) keeps the main and guest users on read/write "#",
-#   exactly as before this change. Set "false" once telestra-mqtt.dll and the file-server
-#   are on their own accounts.
+# READER_USERNAME / READER_PASSWORD: read-only account for telestra-geo (t/+/+/live and t/+/+/dqm).
+# LEGACY_FULL_ACCESS: "true" (default) keeps the main and guest users on read/write "#".
+#   "false" keeps the legacy feed working but hides t/ from both and makes guest read-only.
 ACL=/mosquitto/config/acl_file
 cp /mosquitto/config/acl_base "$ACL"
 
@@ -39,16 +38,19 @@ if [ "${LEGACY_FULL_ACCESS:-true}" = "true" ]; then
   printf '\nuser %s\ntopic readwrite #\n' "$MOSQUITTO_USERNAME" >> "$ACL"
   printf '\nuser %s\ntopic readwrite #\n' "$GUEST_USERNAME" >> "$ACL"
 else
-  # Main user keeps everything (admin); guest keeps only the legacy <company>/<vessel> topics
-  # the file-server reads today, never the new t/ tree.
-  printf '\nuser %s\ntopic readwrite #\n' "$MOSQUITTO_USERNAME" >> "$ACL"
-  printf '\nuser %s\ntopic readwrite +/+\ntopic readwrite +/+/#\ntopic deny t/#\n' "$GUEST_USERNAME" >> "$ACL"
+  # Locked mode. The legacy feed (telestra-mqtt.dll) still logs in as the main user and
+  # publishes <company>/<vessel>/..., so the main user keeps read/write on those topics.
+  # Neither legacy account can see or forge the per-vessel uplink tree t/ ("deny" wins).
+  # The guest user (file-server, data-function) only subscribes, so it becomes read-only.
+  printf '\nuser %s\ntopic readwrite #\ntopic deny t/#\n' "$MOSQUITTO_USERNAME" >> "$ACL"
+  printf '\nuser %s\ntopic read #\ntopic deny t/#\n' "$GUEST_USERNAME" >> "$ACL"
+  echo "legacy accounts locked: main=readwrite # except t/, guest=read # except t/"
 fi
 
 if [ -n "$READER_USERNAME" ] && [ -n "$READER_PASSWORD" ]; then
   mosquitto_passwd -b /mosquitto/config/password_file "$READER_USERNAME" "$READER_PASSWORD"
-  printf '\nuser %s\ntopic read t/+/+/live\n' "$READER_USERNAME" >> "$ACL"
-  echo "reader account: $READER_USERNAME (read t/+/+/live)"
+  printf '\nuser %s\ntopic read t/+/+/live\ntopic read t/+/+/dqm\n' "$READER_USERNAME" >> "$ACL"
+  echo "reader account: $READER_USERNAME (read t/+/+/live, t/+/+/dqm)"
 fi
 
 vessels=0
@@ -80,6 +82,38 @@ if [ -n "$VESSEL_ACCOUNTS" ]; then
   IFS=$OLDIFS
 fi
 echo "vessel accounts: $vessels"
+
+# LEGACY_VESSEL_ACCOUNTS: entries "username:password:company/vessel" separated by ";".
+#   For moving a telestra-mqtt.dll vessel off the shared main login: it may only PUBLISH
+#   <company>/<vessel> and <company>/<vessel>/... (the legacy topics the file-server stores).
+legacy=0
+if [ -n "$LEGACY_VESSEL_ACCOUNTS" ]; then
+  OLDIFS=$IFS; IFS=';'
+  for entry in $LEGACY_VESSEL_ACCOUNTS; do
+    IFS=$OLDIFS
+    entry=$(printf '%s' "$entry" | tr -d ' \t\r\n')
+    [ -z "$entry" ] && { IFS=';'; continue; }
+    user=${entry%%:*}; rest=${entry#*:}
+    pass=${rest%%:*}; path=${rest#*:}
+    company=${path%%/*}; vessel=${path#*/}
+    case "$user$pass$company$vessel" in
+      *'#'*|*'+'*) echo "LEGACY_VESSEL_ACCOUNTS: skipped an entry with '#' or '+'"; IFS=';'; continue ;;
+    esac
+    if [ -z "$user" ] || [ -z "$pass" ] || [ -z "$company" ] || [ -z "$vessel" ] \
+       || [ "$rest" = "$entry" ] || [ "$path" = "$rest" ] || [ "$vessel" = "$path" ] \
+       || [ "$company" = "t" ] || printf '%s' "$vessel" | grep -q '/'; then
+      echo "LEGACY_VESSEL_ACCOUNTS: skipped a malformed entry (want username:password:company/vessel)"
+      IFS=';'; continue
+    fi
+    mosquitto_passwd -b /mosquitto/config/password_file "$user" "$pass"
+    printf '\nuser %s\ntopic write %s/%s\ntopic write %s/%s/#\n' "$user" "$company" "$vessel" "$company" "$vessel" >> "$ACL"
+    echo "legacy vessel account: $user -> $company/$vessel/#"
+    legacy=$((legacy + 1))
+    IFS=';'
+  done
+  IFS=$OLDIFS
+fi
+echo "legacy vessel accounts: $legacy"
 
 # Define "mosquitto" as owner of the password file
 chown mosquitto:mosquitto /mosquitto/config/password_file
